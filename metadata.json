@@ -1,0 +1,12 @@
+{
+  "name": "Aaslema - Tunisia Travel Guide",
+  "description": "Specialized travel guide for backpackers and bikepackers in Tunisia. AI itineraries, community tips, and authentic exploration.",
+  "requestFramePermissions": [
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "AI Trip Planning",
+    "Community Forum",
+    "Interactive Maps"
+  ]
+}

@@ -1,0 +1,208 @@
+import { useState, useEffect } from 'react';
+import { BrowserRouter as Router, Routes, Route, Link, useLocation } from 'react-router-dom';
+import { motion, AnimatePresence } from 'motion/react';
+import { Menu, X, Compass, Map, MessageSquare, Info, Twitter, Instagram, Facebook } from 'lucide-react';
+
+// Pages
+import Home from './pages/Home';
+import Planner from './pages/Planner';
+import Guide from './pages/Guide';
+import Community from './pages/Community';
+import PostDetails from './pages/PostDetails';
+import CityDetail from './pages/CityDetail';
+import Login from './pages/Login';
+import Profile from './pages/Profile';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import { auth, db } from './lib/firebase';
+import { doc, onSnapshot } from 'firebase/firestore';
+
+function Navbar() {
+  const [isOpen, setIsOpen] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [profileData, setProfileData] = useState<any>(null);
+  const location = useLocation();
+
+  useEffect(() => {
+    const unsubscribeAuth = onAuthStateChanged(auth, (u) => {
+      setUser(u);
+    });
+    return () => unsubscribeAuth();
+  }, []);
+
+  useEffect(() => {
+    if (!user) {
+      setProfileData(null);
+      return;
+    }
+
+    const unsubscribeProfile = onSnapshot(doc(db, 'users', user.uid), (snapshot) => {
+      if (snapshot.exists()) {
+        setProfileData(snapshot.data());
+      }
+    });
+
+    return () => unsubscribeProfile();
+  }, [user]);
+
+  const navLinks = [
+    { name: 'Guide', path: '/guide', icon: Compass },
+    { name: 'AI Planner', path: '/planner', icon: Map },
+    { name: 'Community', path: '/community', icon: MessageSquare },
+  ];
+
+  return (
+    <nav className="fixed top-0 left-0 w-full z-50 px-4 py-4 pointer-events-none">
+      <div className="max-w-7xl mx-auto flex justify-between items-center bg-white/80 dark:bg-neutral-800/80 backdrop-blur-md rounded-full px-6 py-3 border border-white/20 dark:border-white/5 shadow-lg pointer-events-auto">
+        <Link to="/" className="flex items-center gap-2 group">
+          <span className="text-2xl font-sans font-extrabold text-tunisian-red tracking-tight transition-transform group-hover:scale-105">
+            Aaslema
+          </span>
+         <span className="hidden sm:inline text-xs text-deep-ink/50 dark:text-pearl-white/50 uppercase tracking-widest font-medium mt-1">Tunisia</span>
+        </Link>
+
+        {/* Desktop Nav */}
+        <div className="hidden md:flex items-center gap-8">
+          {navLinks.map((link) => (
+            <Link
+              key={link.name}
+              to={link.path}
+              className={`flex items-center gap-2 text-sm font-medium transition-colors hover:text-tunisian-red ${
+                location.pathname === link.path ? 'text-tunisian-red' : 'text-deep-ink/70 dark:text-pearl-white/70'
+              }`}
+            >
+              <link.icon size={16} />
+              {link.name}
+            </Link>
+          ))}
+          <div className="flex items-center gap-3">
+             <button className="p-2 hover:bg-pearl-white dark:hover:bg-neutral-700 rounded-full text-deep-ink/50 dark:text-pearl-white/50 transition-colors flex items-center gap-1 text-[10px] uppercase font-bold tracking-widest border border-transparent hover:border-deep-ink/10">
+               EN
+             </button>
+            {user ? (
+              <Link to="/profile" className="flex items-center gap-2 group p-1 pr-4 bg-pearl-white dark:bg-neutral-700 rounded-full border border-deep-ink/5 hover:border-tunisian-red transition-all">
+                <img src={profileData?.avatarUrl || profileData?.photoUrl || user.photoURL || ''} className="w-8 h-8 rounded-full border-2 border-white shadow-sm object-cover" alt="U" />
+                <span className="text-[10px] font-bold uppercase tracking-widest dark:text-pearl-white">Profile</span>
+              </Link>
+            ) : (
+              <Link to="/login" className="btn-primary">
+                Join Us
+              </Link>
+            )}
+          </div>
+        </div>
+
+        {/* Mobile Toggle */}
+        <button 
+          className="md:hidden text-deep-ink dark:text-pearl-white"
+          onClick={() => setIsOpen(!isOpen)}
+        >
+          {isOpen ? <X size={24} /> : <Menu size={24} />}
+        </button>
+      </div>
+
+      {/* Mobile Menu */}
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: -20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -20 }}
+            className="md:hidden mt-2 bg-white dark:bg-neutral-800 rounded-3xl p-6 shadow-xl border border-white/20 dark:border-white/5 pointer-events-auto"
+          >
+            <div className="flex flex-col gap-4">
+              {navLinks.map((link) => (
+                <Link
+                  key={link.name}
+                  to={link.path}
+                  onClick={() => setIsOpen(false)}
+                  className="flex items-center gap-4 text-lg font-medium p-2 rounded-xl hover:bg-pearl-white dark:hover:bg-neutral-700 transition-colors text-deep-ink dark:text-pearl-white"
+                >
+                  <link.icon size={20} className="text-tunisian-red" />
+                  {link.name}
+                </Link>
+              ))}
+              <Link
+                to="/planner"
+                onClick={() => setIsOpen(false)}
+                className="btn-primary flex justify-center items-center gap-2"
+              >
+                Start Adventure
+              </Link>
+              {user && (
+                <Link
+                  to="/profile"
+                  onClick={() => setIsOpen(false)}
+                  className="flex items-center gap-4 text-lg font-medium p-2 rounded-xl hover:bg-pearl-white dark:hover:bg-neutral-700 transition-colors text-deep-ink dark:text-pearl-white"
+                >
+                   <div className="w-10 h-10 rounded-full border-2 border-tunisian-red/20 p-0.5">
+                     <img src={profileData?.avatarUrl || profileData?.photoUrl || user.photoURL || ''} className="w-full h-full rounded-full object-cover" alt="U" />
+                   </div>
+                   Profile
+                </Link>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </nav>
+  );
+}
+
+function Footer() {
+  return (
+    <footer className="bg-deep-ink text-pearl-white py-12 px-4 text-center">
+      <div className="max-w-4xl mx-auto flex flex-col items-center gap-8">
+        <div>
+          <h2 className="text-3xl font-sans font-bold text-tunisian-red mb-2">Aaslema</h2>
+          <p className="text-pearl-white/50 text-sm max-w-sm mx-auto leading-relaxed">
+            The dedicated guide for nomads in Tunisia. 
+            Desert, sea, and history.
+          </p>
+        </div>
+        
+        <div className="flex gap-6 justify-center">
+          <Link to="/guide" className="text-xs uppercase tracking-widest hover:text-tunisian-red transition-colors">Destinations</Link>
+          <Link to="/planner" className="text-xs uppercase tracking-widest hover:text-tunisian-red transition-colors">AI Planner</Link>
+          <Link to="/community" className="text-xs uppercase tracking-widest hover:text-tunisian-red transition-colors">Community</Link>
+        </div>
+
+        <div className="flex gap-6 justify-center text-pearl-white/40">
+          <Instagram size={18} className="hover:text-tunisian-red cursor-pointer transition-colors" />
+          <Twitter size={18} className="hover:text-tunisian-red cursor-pointer transition-colors" />
+          <Facebook size={18} className="hover:text-tunisian-red cursor-pointer transition-colors" />
+        </div>
+
+        <div className="w-full pt-8 border-t border-white/5 text-[10px] text-pearl-white/20 flex flex-col sm:flex-row justify-center gap-4">
+          <p>© 2026 Aaslema Tunisia. Bikepackers & Backpackers.</p>
+          <div className="flex gap-4 justify-center">
+            <span>Legal Mentions</span>
+            <span>Privacy</span>
+          </div>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+export default function App() {
+  return (
+    <Router>
+      <div className="min-h-screen flex flex-col">
+        <Navbar />
+        <main className="flex-grow pt-24">
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/planner" element={<Planner />} />
+            <Route path="/guide" element={<Guide />} />
+            <Route path="/guide/:id" element={<CityDetail />} />
+            <Route path="/community" element={<Community />} />
+            <Route path="/community/post/:postId" element={<PostDetails />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/profile/:userId?" element={<Profile />} />
+          </Routes>
+        </main>
+        <Footer />
+      </div>
+    </Router>
+  );
+}
