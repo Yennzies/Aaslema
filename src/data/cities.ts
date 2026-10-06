@@ -124,7 +124,8 @@ export const cities: CityData[] = [
     bestTime: 'June to August (Summer)',
     population: '568,000+',
     gallery: [
-      '/images/cities/bizerte-1.jpg'
+      '/images/cities/bizerte-1.jpg',
+      '/images/cities/bizerte-2.jpg'
     ],
     highlights: ['Vieux Port', 'Ichkeul National Park', 'Cap Blanc (North Point)', 'Kasper Fort'],
     likes: 0,
@@ -146,7 +147,8 @@ export const cities: CityData[] = [
     bestTime: 'April (Blossom) & Summer',
     population: '787,000+',
     gallery: [
-      '/images/cities/nabeul-1.jpg'
+      '/images/cities/nabeul-1.jpg',
+      '/images/cities/nabeul-2.jpg'
     ],
     highlights: ['Nabeul Souq', 'Hammamet Medina', 'Korbous Springs', 'Kelibia Fort'],
     likes: 0,
@@ -191,7 +193,8 @@ export const cities: CityData[] = [
     bestTime: 'Winter (Snow) & October',
     population: '401,000+',
     gallery: [
-      '/images/cities/jendouba-1.jpg'
+      '/images/cities/jendouba-1.jpg',
+      '/images/cities/jendouba-2.jpg'
     ],
     highlights: ['Bulla Regia', 'Tabarka Needles', 'Ain Draham Village', 'Beni Mtir Waterfall'],
     likes: 0,
@@ -213,7 +216,8 @@ export const cities: CityData[] = [
     bestTime: 'Summer (Cooler) & Spring',
     population: '243,000+',
     gallery: [
-      '/images/cities/kef-1.jpg'
+      '/images/cities/kef-1.jpg',
+      '/images/cities/kef-2.jpg'
     ],
     highlights: ['Le Kef Kasbah', 'Sidi Bou Makhlouf', 'Jugurtha\'s Table', 'Ancient Synagogue of the Medina'],
     likes: 0,
@@ -235,7 +239,8 @@ export const cities: CityData[] = [
     bestTime: 'Autumn (Harvest)',
     population: '223,000+',
     gallery: [
-       '/images/cities/siliana-1.jpg'
+      '/images/cities/siliana-1.jpg',
+      '/images/cities/siliana-2.jpg'
     ],
     highlights: ['Mactaris Ruins', 'Stone Village of Kesra', 'Djebel Bargou', 'Zama Regia Battlefield'],
     likes: 0,
@@ -257,7 +262,8 @@ export const cities: CityData[] = [
     bestTime: 'Spring (May)',
     population: '177,000+',
     gallery: [
-       '/images/cities/zaghouan-1.jpg'
+      '/images/cities/zaghouan-1.jpg',
+      '/images/cities/zaghouan-2.jpg'
     ],
     highlights: ['Water Temple', 'Djebel Zaghouan', 'Zriba El Alia (Abandoned)', 'Roman Aqueduct Trail'],
     likes: 0,
@@ -279,7 +285,8 @@ export const cities: CityData[] = [
     bestTime: 'July to September',
     population: '675,000+',
     gallery: [
-      '/images/cities/sousse-1.jpg'
+      '/images/cities/sousse-1.jpg',
+      '/images/cities/sousse-2.jpg'
     ],
     highlights: ['Sousse Ribat (UNESCO)', 'Port El Kantaoui', 'Medina of Sousse', 'Boujaafar Beach'],
     likes: 0,
@@ -301,7 +308,8 @@ export const cities: CityData[] = [
     bestTime: 'May to June',
     population: '548,000+',
     gallery: [
-       '/images/cities/monastir-1.jpg'
+      '/images/cities/monastir-1.jpg',
+      '/images/cities/monastir-2.jpg'
     ],
     highlights: ['Ribat of Monastir', 'Bourguiba Mausoleum', 'Monastir Marina', 'Skanes Beaches'],
     likes: 0,
@@ -323,7 +331,8 @@ export const cities: CityData[] = [
     bestTime: 'June to August (Beach)',
     population: '410,812+',
     gallery: [
-       '/images/cities/mahdia-1.jpg'
+      '/images/cities/mahdia-1.jpg',
+      '/images/cities/mahdia-2.jpg'
     ],
     highlights: ['Skifa El Kahla', 'Marine Cemetery', 'Grand Fatimid Mosque', 'Traditional Silk Weaving'],
     likes: 0,
@@ -345,7 +354,8 @@ export const cities: CityData[] = [
     bestTime: 'September to May',
     population: '570,000+',
     gallery: [
-      '/images/cities/kairouan-1.jpg'
+      '/images/cities/kairouan-1.jpg',
+      '/images/cities/kairouan-2.jpg'
     ],
     highlights: ['Great Mosque of Kairouan', 'Aghlabid Basins', 'Medina of Kairouan', 'Carpet Souqs'],
     likes: 0,
@@ -367,7 +377,8 @@ export const cities: CityData[] = [
     bestTime: 'Winter (Peak Views) & Spring',
     population: '439,000+',
     gallery: [
-       '/images/cities/kasserine-1.jpg'
+      '/images/cities/kasserine-1.jpg',
+      '/images/cities/kasserine-2.jpg'
     ],
     highlights: ['Sbeitla Ruins', 'Mt. Chaambi (Highest Peak)', 'Cillium Roman Ruins', 'Forest of Oued Essefari'],
     likes: 0,
@@ -389,8 +400,8 @@ export const cities: CityData[] = [
     bestTime: 'Autumn',
     population: '429,912+',
     gallery: [
-       '/images/cities/sidi-bouzid-1.jpg',
-       '/images/cities/sidi-bouzid-2.jpg'
+      '/images/cities/sidi-bouzid-1.jpg',
+      '/images/cities/sidi-bouzid-2.jpg'
     ],
     highlights: ['Revolution Monument', 'Menzel Bouzaiane Plains', 'Jebel Mghilla', 'Agricultural Markets'],
     likes: 0,
@@ -412,7 +423,8 @@ export const cities: CityData[] = [
     bestTime: 'October to April',
     population: '955,000+',
     gallery: [
-      '/images/cities/sfax-1.jpg'
+      '/images/cities/sfax-1.jpg',
+      '/images/cities/sfax-2.jpg'
     ],
     highlights: ['Sfax Medina Walls', 'Kerkennah Islands', 'Borj el Ksar', 'Mediterranean Port'],
     likes: 0,
@@ -434,8 +446,8 @@ export const cities: CityData[] = [
     bestTime: 'Spring & Late Autumn',
     population: '337,331+',
     gallery: [
-       '/images/cities/gafsa-1.jpg',
-       '/images/cities/gafsa-2.jpg'
+      '/images/cities/gafsa-1.jpg',
+      '/images/cities/gafsa-2.jpg'
     ],
     highlights: ['Roman Pools of Gafsa', 'Seldja Gorges', 'Red Lizard Train', 'Medina of Gafsa'],
     likes: 0,
@@ -480,8 +492,8 @@ export const cities: CityData[] = [
     bestTime: 'December (Sahara Festival)',
     population: '156,000+',
     gallery: [
-       '/images/cities/kebili-1.jpg',
-       '/images/cities/kebili-2.jpg'
+      '/images/cities/kebili-1.jpg',
+      '/images/cities/kebili-2.jpg'
     ],
     highlights: ['Chott el Djerid (Salt Lake)', 'Douz (Saharan Gate)', 'Zaafrane Dunes', 'Oasis of Kebili'],
     likes: 0,
@@ -503,7 +515,8 @@ export const cities: CityData[] = [
     bestTime: 'Autumn & Spring',
     population: '374,000+',
     gallery: [
-      '/images/cities/gabes-1.jpg'
+      '/images/cities/gabes-1.jpg',
+      '/images/cities/gabes-2.jpg'
     ],
     highlights: ['Gabès Maritime Oasis', 'Matmata (Troglodyte Caves)', 'Souq El Jara', 'Corniche of Gabès'],
     likes: 0,
@@ -525,7 +538,8 @@ export const cities: CityData[] = [
     bestTime: 'November to February',
     population: '480,000+',
     gallery: [
-       '/images/cities/medenine-1.jpg'
+      '/images/cities/medenine-1.jpg',
+      '/images/cities/medenine-2.jpg'
     ],
     highlights: ['Ghorfas of Medenine', 'Zarzis Coastal Oasis', 'Ksar Jouamaa', 'Sangho Village'],
     likes: 0,

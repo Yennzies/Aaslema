@@ -1,44 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { User, MessageSquare, Heart, Share2, Search, Filter, PlusCircle, Tag, Globe, MapPin, TrendingUp, X, Send, Loader2, Image as ImageIcon, Sparkles, MoreVertical, Plus } from 'lucide-react';
+import { User, MessageSquare, Heart, Share2, Search, Filter, PlusCircle, Globe, MapPin, TrendingUp, X, Send, Loader2, MoreVertical, Plus } from 'lucide-react';
 import imageCompression from 'browser-image-compression';
 import { cities } from '../data/cities';
-import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { 
-  collection, 
-  query, 
-  where, 
-  orderBy, 
-  onSnapshot, 
-  addDoc, 
-  serverTimestamp, 
-  increment, 
-  updateDoc, 
-  doc, 
-  getDoc,
-  setDoc,
-  deleteDoc
-} from 'firebase/firestore';
-
-interface Post {
-  id: string;
-  userId: string;
-  userEmail: string;
-  userName: string;
-  userAvatarUrl?: string;
-  cityId: string;
-  cityName: string;
-  title: string;
-  content: string;
-  imageUrl?: string;
-  imageUrls?: string[];
-  likes: number;
-  comments: number;
-  tags: string[];
-  createdAt: any;
-  likedByMe?: boolean;
-}
+import { supabase, useAuth, uploadImage, mapPost, POST_SELECT, Post } from '../lib/supabase';
+import { useToast } from '../components/Toast';
 
 function PostImageSlider({ images }: { images: string[] }) {
   const [index, setIndex] = useState(0);
@@ -54,15 +21,15 @@ function PostImageSlider({ images }: { images: string[] }) {
   return (
     <div className="relative w-full h-full overflow-hidden">
       <AnimatePresence mode="wait">
-        <motion.img 
+        <motion.img
           key={images[index]}
-          src={images[index]} 
+          src={images[index]}
           initial={{ opacity: 0, x: 20 }}
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: -20 }}
           transition={{ duration: 0.6 }}
-          className="w-full h-full object-cover" 
-          alt="Post highlight" 
+          className="w-full h-full object-cover"
+          alt="Post highlight"
         />
       </AnimatePresence>
       {images.length > 1 && (
@@ -79,6 +46,8 @@ function PostImageSlider({ images }: { images: string[] }) {
 export default function Community() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const { showToast } = useToast();
   const [searchTerm, setSearchTerm] = useState('');
   const [activeForum, setActiveForum] = useState(location.state?.filter || 'global');
   const [posts, setPosts] = useState<Post[]>([]);
@@ -90,8 +59,9 @@ export default function Community() {
   const [submitting, setSubmitting] = useState(false);
   const [reportingPost, setReportingPost] = useState<Post | null>(null);
   const [reportReason, setReportReason] = useState('');
+  const [forumStats, setForumStats] = useState({ nomads: 0, posts: 0 });
 
-  const isOwner = (uid: string) => auth.currentUser?.uid === uid;
+  const isOwner = (uid: string) => user?.id === uid;
 
   const openEditModal = (e: React.MouseEvent, post: Post) => {
     e.stopPropagation();
@@ -101,136 +71,131 @@ export default function Community() {
       content: post.content,
       cityId: post.cityId,
       tags: post.tags.join(', '),
-      imageUrls: post.imageUrls || (post.imageUrl ? [post.imageUrl] : [])
+      imageUrls: post.imageUrls || []
     });
     setIsModalOpen(true);
   };
 
-  useEffect(() => {
-    let q = query(collection(db, 'posts'), orderBy('createdAt', 'desc'));
-    
+  const fetchPosts = useCallback(async () => {
+    let query = supabase.from('posts').select(POST_SELECT).order('created_at', { ascending: false });
     if (activeForum !== 'global') {
-      q = query(collection(db, 'posts'), where('cityId', '==', activeForum), orderBy('createdAt', 'desc'));
+      query = query.eq('city_id', activeForum);
     }
-
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const postsData = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      })) as Post[];
-      setPosts(postsData);
-      setLoading(false);
-    });
-
-    return () => unsubscribe();
+    const { data, error } = await query;
+    if (error) {
+      console.error('Error fetching posts:', error.message);
+    }
+    setPosts((data || []).map(mapPost));
+    setLoading(false);
   }, [activeForum]);
 
-  // Track user's likes across all visible posts
   useEffect(() => {
-    if (!auth.currentUser) {
+    setLoading(true);
+    fetchPosts();
+  }, [fetchPosts]);
+
+  // Real forum stats
+  useEffect(() => {
+    (async () => {
+      const [{ count: nomads }, { count: postCount }] = await Promise.all([
+        supabase.from('profiles').select('*', { count: 'exact', head: true }),
+        supabase.from('posts').select('*', { count: 'exact', head: true })
+      ]);
+      setForumStats({ nomads: nomads || 0, posts: postCount || 0 });
+    })();
+  }, []);
+
+  // Fetch the user's likes for the visible posts in one query
+  useEffect(() => {
+    if (!user || posts.length === 0) {
       setUserLikes(new Set());
       return;
     }
-
-    // We can't easily listen to ALL likes for ALL posts in one go without a massive query
-    // For this demo, we'll just track likes for the posts currently in view
-    // A better way is to have a subcollection or a 'likedBy' array, but let's stick to the established pattern
-    const unsubscribes: (() => void)[] = [];
-    posts.forEach(post => {
-      const likeRef = doc(db, 'posts', post.id, 'likes', auth.currentUser!.uid);
-      const unsub = onSnapshot(likeRef, (snap) => {
-        if (snap.exists()) {
-          setUserLikes(prev => new Set(prev).add(post.id));
-        } else {
-          setUserLikes(prev => {
-            const next = new Set(prev);
-            next.delete(post.id);
-            return next;
-          });
-        }
+    let cancelled = false;
+    supabase
+      .from('post_likes')
+      .select('post_id')
+      .eq('user_id', user.id)
+      .in('post_id', posts.map(p => p.id))
+      .then(({ data }) => {
+        if (!cancelled) setUserLikes(new Set((data || []).map(r => r.post_id)));
       });
-      unsubscribes.push(unsub);
-    });
-
-    return () => unsubscribes.forEach(u => u());
-  }, [posts, auth.currentUser]);
+    return () => { cancelled = true; };
+  }, [posts, user]);
 
   const handleLike = async (e: React.MouseEvent, post: Post) => {
     e.stopPropagation();
-    if (!auth.currentUser) {
-      alert("Please sign in to like!");
+    if (!user) {
+      showToast('Sign in required', 'Please sign in to like posts!', 'info');
       return;
     }
 
     const isLiked = userLikes.has(post.id);
-    const likeRef = doc(db, 'posts', post.id, 'likes', auth.currentUser.uid);
-    const postRef = doc(db, 'posts', post.id);
+    // Optimistic update
+    setUserLikes(prev => {
+      const next = new Set(prev);
+      isLiked ? next.delete(post.id) : next.add(post.id);
+      return next;
+    });
+    setPosts(prev => prev.map(p => p.id === post.id ? { ...p, likes: p.likes + (isLiked ? -1 : 1) } : p));
 
-    try {
-      if (isLiked) {
-        await deleteDoc(likeRef);
-        await updateDoc(postRef, { likes: increment(-1) });
-      } else {
-        await setDoc(likeRef, { at: serverTimestamp() });
-        await updateDoc(postRef, { likes: increment(1) });
-      }
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `posts/${post.id}/likes`);
+    const { error } = isLiked
+      ? await supabase.from('post_likes').delete().eq('post_id', post.id).eq('user_id', user.id)
+      : await supabase.from('post_likes').insert({ post_id: post.id, user_id: user.id });
+    if (error) {
+      console.error('Like error:', error.message);
+      fetchPosts();
     }
   };
 
   const handleCreatePost = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!auth.currentUser) {
-      alert("Please sign in to post!");
+    if (!user) {
+      showToast('Sign in required', 'Please sign in to post!', 'info');
       return;
     }
-
     if (!newPost.title || !newPost.content || !newPost.cityId) {
-      alert("Please fill all fields");
+      showToast('Missing fields', 'Please fill all fields before publishing.', 'info');
       return;
     }
 
     setSubmitting(true);
     try {
-      const userRef = doc(db, 'users', auth.currentUser.uid);
-      const userSnap = await getDoc(userRef);
-      const userData = userSnap.exists() ? userSnap.data() : {};
-
+      // Upload any freshly-added images (data URLs) to storage
+      const imageUrls = await Promise.all(newPost.imageUrls.map(url => uploadImage(url, user.id, 'post')));
       const cityName = cities.find(c => c.id === newPost.cityId)?.name || 'Tunisia';
-      
+      const tags = newPost.tags.split(',').map(t => t.trim()).filter(t => t !== '');
+
       if (editingPost) {
-        await updateDoc(doc(db, 'posts', editingPost.id), {
+        const { error } = await supabase.from('posts').update({
           title: newPost.title,
           content: newPost.content,
-          cityId: newPost.cityId,
-          cityName,
-          tags: newPost.tags.split(',').map(t => t.trim()).filter(t => t !== ''),
-          imageUrls: newPost.imageUrls
-        });
+          city_id: newPost.cityId,
+          city_name: cityName,
+          tags,
+          image_urls: imageUrls
+        }).eq('id', editingPost.id);
+        if (error) throw error;
       } else {
-        await addDoc(collection(db, 'posts'), {
-          userId: auth.currentUser.uid,
-          userEmail: auth.currentUser.email,
-          userName: userData.fullName || auth.currentUser.displayName || auth.currentUser.email?.split('@')[0],
-          userAvatarUrl: userData.avatarUrl || userData.photoUrl || auth.currentUser.photoURL || null,
+        const { error } = await supabase.from('posts').insert({
+          user_id: user.id,
           title: newPost.title,
           content: newPost.content,
-          imageUrls: newPost.imageUrls,
-          cityId: newPost.cityId,
-          cityName,
-          tags: newPost.tags.split(',').map(t => t.trim()).filter(t => t !== ''),
-          likes: 0,
-          comments: 0,
-          createdAt: serverTimestamp()
+          image_urls: imageUrls,
+          city_id: newPost.cityId,
+          city_name: cityName,
+          tags
         });
+        if (error) throw error;
       }
 
       setIsModalOpen(false);
       setEditingPost(null);
       setNewPost({ title: '', content: '', cityId: '', tags: '', imageUrls: [] });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'posts');
+      fetchPosts();
+    } catch (error: any) {
+      console.error('Post error:', error);
+      showToast('Publish failed', error.message || 'Could not save your post. Please try again.', 'info');
     } finally {
       setSubmitting(false);
     }
@@ -238,25 +203,34 @@ export default function Community() {
 
   const handleReportPost = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!auth.currentUser || !reportingPost || !reportReason.trim()) return;
+    if (!user || !reportingPost || !reportReason.trim()) return;
 
-    try {
-      await addDoc(collection(db, 'reports'), {
-        postId: reportingPost.id,
-        reporterId: auth.currentUser.uid,
-        reason: reportReason,
-        createdAt: serverTimestamp()
-      });
-      setReportingPost(null);
-      setReportReason('');
-      alert("Post reported. Thank you for keeping the community safe.");
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'reports');
+    const { error } = await supabase.from('reports').insert({
+      post_id: reportingPost.id,
+      target_id: reportingPost.id,
+      target_type: 'post',
+      reporter_id: user.id,
+      reason: reportReason
+    });
+    if (error) {
+      console.error('Report error:', error.message);
+      showToast('Report failed', error.message, 'info');
+      return;
     }
+    setReportingPost(null);
+    setReportReason('');
+    showToast('Report received', 'Thank you for keeping the community safe.', 'success');
   };
 
-  const filteredPosts = posts.filter(p => 
-    p.title.toLowerCase().includes(searchTerm.toLowerCase()) || 
+  const handleShare = (e: React.MouseEvent, post: Post) => {
+    e.stopPropagation();
+    const url = `${window.location.origin}/community/post/${post.id}`;
+    navigator.clipboard.writeText(url);
+    showToast('Link copied', 'Post link copied to your clipboard.', 'success');
+  };
+
+  const filteredPosts = posts.filter(p =>
+    p.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
     p.content.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
@@ -269,7 +243,7 @@ export default function Community() {
              <MapPin className="text-tunisian-red" /> Sub-Forums
            </h3>
            <div className="space-y-2">
-             <button 
+             <button
                onClick={() => setActiveForum('global')}
                className={`flex items-center justify-between w-full p-4 rounded-2xl transition-all ${activeForum === 'global' ? 'bg-tunisian-red text-white shadow-lg shadow-tunisian-red/20' : 'hover:bg-pearl-white dark:hover:bg-neutral-700 text-deep-ink/60 dark:text-pearl-white/40'}`}
              >
@@ -279,9 +253,9 @@ export default function Community() {
                </div>
                {activeForum === 'global' && <div className="w-2 h-2 bg-white rounded-full animate-pulse" />}
              </button>
-             
+
              {cities.map(city => (
-               <button 
+               <button
                  key={city.id}
                  onClick={() => setActiveForum(city.id)}
                  className={`flex items-center justify-between w-full p-4 rounded-2xl transition-all ${activeForum === city.id ? 'bg-tunisian-red text-white shadow-lg shadow-tunisian-red/20' : 'hover:bg-pearl-white dark:hover:bg-neutral-700 text-deep-ink/60 dark:text-pearl-white/40'}`}
@@ -302,15 +276,15 @@ export default function Community() {
              <h4 className="text-xl font-bold mb-4 italic">Forum Stats</h4>
              <div className="space-y-4">
                 <div className="flex justify-between items-center text-sm">
-                  <span className="text-white/40">Active Nomads</span>
-                  <span className="font-bold">1,240</span>
+                  <span className="text-white/40">Registered Nomads</span>
+                  <span className="font-bold">{forumStats.nomads.toLocaleString()}</span>
                 </div>
                 <div className="flex justify-between items-center text-sm">
-                  <span className="text-white/40">Daily Posts</span>
-                  <span className="font-bold">45</span>
+                  <span className="text-white/40">Total Posts</span>
+                  <span className="font-bold">{forumStats.posts.toLocaleString()}</span>
                 </div>
              </div>
-             <button 
+             <button
                 onClick={() => setIsModalOpen(true)}
                 className="w-full mt-8 bg-tunisian-red text-white py-3 rounded-full font-bold shadow-lg hover:scale-105 transition-all text-xs uppercase tracking-widest"
               >
@@ -327,15 +301,15 @@ export default function Community() {
          <div className="flex flex-col sm:flex-row gap-6 items-center">
            <div className="relative flex-grow w-full">
              <Search className="absolute left-6 top-1/2 -translate-y-1/2 text-deep-ink/20 dark:text-pearl-white/20" size={24} />
-             <input 
-               type="text" 
+             <input
+               type="text"
                placeholder={`Search in ${activeForum === 'global' ? 'all forums' : cities.find(c => c.id === activeForum)?.name}...`}
                className="w-full bg-white dark:bg-neutral-800 border border-deep-ink/5 dark:border-white/5 rounded-3xl py-6 pl-16 pr-8 focus:outline-none focus:ring-2 focus:ring-tunisian-red/20 dark:text-pearl-white transition-all shadow-2xl"
                value={searchTerm}
                onChange={(e) => setSearchTerm(e.target.value)}
              />
            </div>
-           <button 
+           <button
              onClick={() => setIsModalOpen(true)}
              className="btn-primary w-full sm:w-auto flex items-center justify-center gap-3 px-10 py-5"
            >
@@ -369,7 +343,7 @@ export default function Community() {
              </div>
            ) : (
              <AnimatePresence mode="popLayout">
-               {filteredPosts.map((post, i) => (
+               {filteredPosts.map((post) => (
                  <motion.div
                    key={post.id}
                    layout
@@ -390,11 +364,11 @@ export default function Community() {
                       </div>
                       <div>
                         <h5 className="font-bold text-lg tracking-tight dark:text-off-white group-hover:text-tunisian-red transition-colors">
-                          {post.userName || post.userEmail.split('@')[0]}
+                          {post.userName}
                         </h5>
                         <div className="flex items-center gap-2">
                           <span className="text-[10px] uppercase tracking-widest text-deep-ink/30 dark:text-pearl-white/20 font-bold">
-                            {post.createdAt?.toDate().toLocaleDateString() || 'Recently'}
+                            {post.createdAt?.toLocaleDateString() || 'Recently'}
                           </span>
                           <div className="w-1 h-1 bg-tunisian-red rounded-full" />
                           <span className="text-[10px] uppercase tracking-widest text-tunisian-red font-bold">{post.cityName}</span>
@@ -410,14 +384,10 @@ export default function Community() {
                     </div>
 
                     <h3 className="text-3xl mb-6 font-serif italic dark:text-pearl-white group-hover:translate-x-2 transition-transform duration-300">{post.title}</h3>
-                    
-                    {(post.imageUrls || post.imageUrl) && (
+
+                    {post.imageUrls.length > 0 && (
                       <div className="mb-6 rounded-[2rem] overflow-hidden border border-black/5 dark:border-white/5 shadow-inner aspect-video">
-                        {post.imageUrls && post.imageUrls.length > 0 ? (
-                          <PostImageSlider images={post.imageUrls} />
-                        ) : (
-                          <img src={post.imageUrl} className="w-full h-full object-cover group-hover:scale-105 transition-all duration-700" alt="Post highlight" />
-                        )}
+                        <PostImageSlider images={post.imageUrls} />
                       </div>
                     )}
 
@@ -426,7 +396,7 @@ export default function Community() {
                     </p>
 
                     <div className="flex items-center gap-8 pt-8 border-t border-deep-ink/5 dark:border-white/5">
-                      <button 
+                      <button
                         onClick={(e) => handleLike(e, post)}
                         className={`flex items-center gap-3 transition-all scale-100 hover:scale-110 ${userLikes.has(post.id) ? 'text-tunisian-red' : 'text-deep-ink/40 dark:text-pearl-white/30 hover:text-tunisian-red'}`}
                       >
@@ -439,23 +409,30 @@ export default function Community() {
                       </div>
                       <div className="ml-auto flex items-center gap-4">
                         {isOwner(post.userId) && (
-                          <button 
+                          <button
                             onClick={(e) => openEditModal(e, post)}
                             className="text-[10px] font-black uppercase tracking-widest text-tunisian-red hover:underline"
                           >
                             Edit
                           </button>
                         )}
-                        <button 
+                        <button
                           onClick={(e) => {
                             e.stopPropagation();
                             setReportingPost(post);
                           }}
                           className="text-deep-ink/10 dark:text-white/5 hover:text-tunisian-red transition-colors"
+                          title="Report post"
                         >
                           <MoreVertical size={20} />
                         </button>
-                        <Share2 size={22} className="text-deep-ink/10 dark:text-white/5 hover:text-tunisian-red" />
+                        <button
+                          onClick={(e) => handleShare(e, post)}
+                          className="text-deep-ink/10 dark:text-white/5 hover:text-tunisian-red transition-colors"
+                          title="Copy post link"
+                        >
+                          <Share2 size={22} />
+                        </button>
                       </div>
                     </div>
                  </motion.div>
@@ -469,14 +446,14 @@ export default function Community() {
       <AnimatePresence>
         {isModalOpen && (
           <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
-            <motion.div 
+            <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               className="fixed inset-0 bg-black/60 backdrop-blur-md"
               onClick={() => setIsModalOpen(false)}
             />
-            <motion.div 
+            <motion.div
               initial={{ scale: 0.9, opacity: 0, y: 20 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.9, opacity: 0, y: 20 }}
@@ -497,9 +474,9 @@ export default function Community() {
                      <div className="space-y-8">
                         <div className="space-y-2">
                            <label className="text-[10px] uppercase font-black tracking-widest text-tunisian-red ml-4">Topic Headline</label>
-                           <input 
+                           <input
                              required
-                             type="text" 
+                             type="text"
                              placeholder="e.g. The forgotten ruins of Dougga..."
                              className="w-full bg-black/5 dark:bg-white/5 border-none rounded-[1.5rem] py-6 px-8 focus:ring-2 focus:ring-tunisian-red text-deep-ink dark:text-white placeholder:text-deep-ink/20 font-medium"
                              value={newPost.title}
@@ -510,7 +487,7 @@ export default function Community() {
                         <div className="grid grid-cols-2 gap-6">
                            <div className="space-y-2">
                              <label className="text-[10px] uppercase font-black tracking-widest text-tunisian-red ml-4">Region</label>
-                             <select 
+                             <select
                                required
                                className="w-full bg-black/5 dark:bg-white/5 border-none rounded-[1.5rem] py-6 px-8 focus:ring-2 focus:ring-tunisian-red text-deep-ink dark:text-white appearance-none cursor-pointer"
                                value={newPost.cityId}
@@ -522,8 +499,8 @@ export default function Community() {
                            </div>
                            <div className="space-y-2">
                              <label className="text-[10px] uppercase font-black tracking-widest text-tunisian-red ml-4">Categorization</label>
-                             <input 
-                               type="text" 
+                             <input
+                               type="text"
                                placeholder="e.g. food, hike, solo"
                                className="w-full bg-black/5 dark:bg-white/5 border-none rounded-[1.5rem] py-6 px-8 focus:ring-2 focus:ring-tunisian-red text-deep-ink dark:text-white placeholder:text-deep-ink/20"
                                value={newPost.tags}
@@ -538,7 +515,7 @@ export default function Community() {
                               {newPost.imageUrls.map((url, i) => (
                                 <div key={i} className="h-32 rounded-[1rem] overflow-hidden relative shadow-lg border-2 border-white dark:border-neutral-700">
                                   <img src={url} className="w-full h-full object-cover" alt="Preview" />
-                                  <button 
+                                  <button
                                     type="button"
                                     onClick={() => setNewPost({...newPost, imageUrls: newPost.imageUrls.filter((_, idx) => idx !== i)})}
                                     className="absolute top-2 right-2 bg-black/60 backdrop-blur-md text-white p-1.5 rounded-lg hover:bg-tunisian-red transition-all"
@@ -550,19 +527,19 @@ export default function Community() {
                               {newPost.imageUrls.length < 5 && (
                                 <label className="h-32 border-2 border-dashed border-deep-ink/10 dark:border-white/10 rounded-[1rem] flex flex-col items-center justify-center cursor-pointer hover:border-tunisian-red/30 transition-all group bg-black/5 dark:bg-white/5">
                                   <Plus size={20} className="text-tunisian-red" />
-                                  <input 
-                                    type="file" 
+                                  <input
+                                    type="file"
                                     multiple
-                                    accept="image/*" 
-                                    className="hidden" 
+                                    accept="image/*"
+                                    className="hidden"
                                     onChange={async (e) => {
                                       const files = Array.from(e.target.files || []);
                                       const options = {
-                                        maxSizeMB: 0.1,
-                                        maxWidthOrHeight: 1280,
+                                        maxSizeMB: 0.4,
+                                        maxWidthOrHeight: 1600,
                                         useWebWorker: true,
                                       };
-                                      
+
                                       for (const file of files) {
                                         try {
                                           const compressedBlob = await imageCompression(file, options);
@@ -575,7 +552,7 @@ export default function Community() {
                                           console.error("Compression error:", error);
                                         }
                                       }
-                                    }} 
+                                    }}
                                   />
                                 </label>
                               )}
@@ -586,7 +563,7 @@ export default function Community() {
                      <div className="flex flex-col gap-8">
                         <div className="space-y-2 flex-grow flex flex-col">
                            <label className="text-[10px] uppercase font-black tracking-widest text-tunisian-red ml-4">Narrative Content</label>
-                           <textarea 
+                           <textarea
                              required
                              placeholder="Capture the essence of your journey... (min 20 characters)"
                              className="w-full flex-grow bg-black/5 dark:bg-white/5 border-none rounded-[2rem] py-8 px-8 focus:ring-2 focus:ring-tunisian-red text-deep-ink dark:text-white placeholder:text-deep-ink/20 resize-none text-lg font-light leading-relaxed"
@@ -595,12 +572,12 @@ export default function Community() {
                            />
                         </div>
 
-                        <button 
+                        <button
                           disabled={submitting || newPost.content.length < 20}
                           className="w-full btn-primary py-8 text-sm font-black uppercase tracking-[0.4em] flex items-center justify-center gap-4 shadow-3xl disabled:opacity-50 hover:gap-6 transition-all"
                         >
                            {submitting ? <Loader2 className="animate-spin" /> : <Send size={24} />}
-                           {submitting ? 'Authenticating...' : (editingPost ? 'Save Changes' : 'Publish Experience')}
+                           {submitting ? 'Publishing...' : (editingPost ? 'Save Changes' : 'Publish Experience')}
                         </button>
                      </div>
                   </form>
@@ -614,14 +591,14 @@ export default function Community() {
       <AnimatePresence>
         {reportingPost && (
           <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-            <motion.div 
+            <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               className="fixed inset-0 bg-black/60 backdrop-blur-md"
               onClick={() => setReportingPost(null)}
             />
-            <motion.div 
+            <motion.div
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.9, opacity: 0 }}
@@ -630,7 +607,7 @@ export default function Community() {
                <div className="p-10">
                  <h3 className="text-2xl font-serif italic mb-6 dark:text-white">Flag Content</h3>
                  <form onSubmit={handleReportPost} className="space-y-6">
-                    <textarea 
+                    <textarea
                       required
                       placeholder="Why are you reporting this post?"
                       className="w-full bg-black/5 dark:bg-white/5 border-none rounded-2xl p-6 focus:ring-2 focus:ring-tunisian-red text-deep-ink dark:text-white"
@@ -638,14 +615,14 @@ export default function Community() {
                       onChange={e => setReportReason(e.target.value)}
                     />
                     <div className="flex gap-4">
-                      <button 
-                        type="button" 
+                      <button
+                        type="button"
                         onClick={() => setReportingPost(null)}
                         className="flex-grow py-4 text-xs font-black uppercase tracking-widest text-deep-ink/40 dark:text-white/40 hover:text-deep-ink transition-colors"
                       >
                         Cancel
                       </button>
-                      <button 
+                      <button
                         type="submit"
                         className="flex-grow bg-tunisian-red text-white py-4 rounded-xl font-bold text-xs uppercase tracking-widest shadow-lg shadow-tunisian-red/20"
                       >

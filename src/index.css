@@ -49,3 +49,47 @@
     @apply bg-white/70 backdrop-blur-xl border border-white/30 shadow-xl rounded-3xl;
   }
 }
+
+@layer utilities {
+  /* Scrollable, but without the visible scrollbar "drag line". */
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media print {
+  /* Hide standard components during print */
+  .no-print, nav, footer, button, .navbar, .fixed, .toast-container, .screen-only, #root > div > nav, #root > div > footer, #root > div > main > div > .no-print {
+    display: none !important;
+  }
+  
+  /* Reset body colors for high-contrast crisp print */
+  body, #root {
+    background: white !important;
+    color: black !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  
+  /* Ensure the printable section is shown */
+  #printable-trail-guide {
+    display: block !important;
+    visibility: visible !important;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    color: black !important;
+    background: white !important;
+  }
+
+  .print-break-avoid {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+}
+

@@ -2,40 +2,33 @@ import { motion, AnimatePresence } from 'motion/react';
 import { ArrowRight, MapPin, History, Bike, Backpack, Heart, Star, MessageSquare, Quote, Loader2, Globe } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useState, useEffect } from 'react';
-import { db } from '../lib/firebase';
-import { collection, query, orderBy, limit, onSnapshot } from 'firebase/firestore';
+import { supabase, mapPost, POST_SELECT, Post } from '../lib/supabase';
 import { cities } from '../data/cities';
 
 export default function Home() {
   const featuredCityIds = ['tunis', 'sousse', 'tataouine', 'jendouba', 'kairouan'];
   const featuredCities = cities.filter(city => featuredCityIds.includes(city.id))
     .sort((a, b) => featuredCityIds.indexOf(a.id) - featuredCityIds.indexOf(b.id));
-  const [posts, setPosts] = useState<any[]>([]);
+  const [posts, setPosts] = useState<Post[]>([]);
   const [currentPostIndex, setCurrentPostIndex] = useState(0);
   const [currentCityIndex, setCurrentCityIndex] = useState(0);
   const [direction, setDirection] = useState(0);
   const [loadingPosts, setLoadingPosts] = useState(true);
 
   useEffect(() => {
-    const q = query(
-      collection(db, 'posts'),
-      orderBy('createdAt', 'desc'),
-      limit(5)
-    );
-
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const postsData = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }));
-      setPosts(postsData);
-      setLoadingPosts(false);
-    }, (error) => {
-      console.error("Error fetching highlights:", error);
-      setLoadingPosts(false);
-    });
-
-    return () => unsubscribe();
+    let cancelled = false;
+    supabase
+      .from('posts')
+      .select(POST_SELECT)
+      .order('created_at', { ascending: false })
+      .limit(5)
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) console.error('Error fetching highlights:', error.message);
+        setPosts((data || []).map(mapPost));
+        setLoadingPosts(false);
+      });
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
@@ -287,8 +280,8 @@ export default function Home() {
                   <div className="flex flex-col items-center gap-4">
                     <div className="flex items-center gap-3">
                       <div className="w-12 h-12 rounded-full border-2 border-tunisian-red/30 p-0.5">
-                        <img 
-                          src={posts[currentPostIndex].userAvatar || `https://ui-avatars.com/api/?name=${posts[currentPostIndex].userName}&background=EB2D3B&color=fff`} 
+                        <img
+                          src={posts[currentPostIndex].userAvatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(posts[currentPostIndex].userName)}&background=EB2D3B&color=fff`}
                           alt={posts[currentPostIndex].userName}
                           className="w-full h-full rounded-full object-cover"
                         />

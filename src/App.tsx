@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { Menu, X, Compass, Map, MessageSquare, Info, Twitter, Instagram, Facebook } from 'lucide-react';
+import { Menu, X, Compass, Map, MessageSquare, Twitter, Instagram, Facebook } from 'lucide-react';
+import { ToastProvider } from './components/Toast';
 
 // Pages
 import Home from './pages/Home';
@@ -12,43 +13,42 @@ import PostDetails from './pages/PostDetails';
 import CityDetail from './pages/CityDetail';
 import Login from './pages/Login';
 import Profile from './pages/Profile';
-import { onAuthStateChanged, User } from 'firebase/auth';
-import { auth, db } from './lib/firebase';
-import { doc, onSnapshot } from 'firebase/firestore';
+import Legal from './pages/Legal';
+import { useAuth, fetchProfile, Profile as ProfileRow } from './lib/supabase';
+
+// TODO: replace with your real social profiles
+const SOCIAL_LINKS = {
+  instagram: 'https://www.instagram.com/',
+  twitter: 'https://twitter.com/',
+  facebook: 'https://www.facebook.com/',
+};
 
 function Navbar() {
   const [isOpen, setIsOpen] = useState(false);
-  const [user, setUser] = useState<User | null>(null);
-  const [profileData, setProfileData] = useState<any>(null);
+  const { user } = useAuth();
+  const [profileData, setProfileData] = useState<ProfileRow | null>(null);
   const location = useLocation();
-
-  useEffect(() => {
-    const unsubscribeAuth = onAuthStateChanged(auth, (u) => {
-      setUser(u);
-    });
-    return () => unsubscribeAuth();
-  }, []);
 
   useEffect(() => {
     if (!user) {
       setProfileData(null);
       return;
     }
-
-    const unsubscribeProfile = onSnapshot(doc(db, 'users', user.uid), (snapshot) => {
-      if (snapshot.exists()) {
-        setProfileData(snapshot.data());
-      }
+    let cancelled = false;
+    fetchProfile(user.id).then((p) => {
+      if (!cancelled) setProfileData(p);
     });
-
-    return () => unsubscribeProfile();
-  }, [user]);
+    return () => { cancelled = true; };
+  }, [user, location.pathname]);
 
   const navLinks = [
     { name: 'Guide', path: '/guide', icon: Compass },
     { name: 'AI Planner', path: '/planner', icon: Map },
     { name: 'Community', path: '/community', icon: MessageSquare },
   ];
+
+  const avatarUrl = profileData?.avatar_url
+    || `https://ui-avatars.com/api/?name=${encodeURIComponent(profileData?.full_name || 'Nomad')}&background=EB2D3B&color=fff`;
 
   return (
     <nav className="fixed top-0 left-0 w-full z-50 px-4 py-4 pointer-events-none">
@@ -75,12 +75,9 @@ function Navbar() {
             </Link>
           ))}
           <div className="flex items-center gap-3">
-             <button className="p-2 hover:bg-pearl-white dark:hover:bg-neutral-700 rounded-full text-deep-ink/50 dark:text-pearl-white/50 transition-colors flex items-center gap-1 text-[10px] uppercase font-bold tracking-widest border border-transparent hover:border-deep-ink/10">
-               EN
-             </button>
             {user ? (
               <Link to="/profile" className="flex items-center gap-2 group p-1 pr-4 bg-pearl-white dark:bg-neutral-700 rounded-full border border-deep-ink/5 hover:border-tunisian-red transition-all">
-                <img src={profileData?.avatarUrl || profileData?.photoUrl || user.photoURL || ''} className="w-8 h-8 rounded-full border-2 border-white shadow-sm object-cover" alt="U" />
+                <img src={avatarUrl} className="w-8 h-8 rounded-full border-2 border-white shadow-sm object-cover" alt="U" />
                 <span className="text-[10px] font-bold uppercase tracking-widest dark:text-pearl-white">Profile</span>
               </Link>
             ) : (
@@ -92,7 +89,7 @@ function Navbar() {
         </div>
 
         {/* Mobile Toggle */}
-        <button 
+        <button
           className="md:hidden text-deep-ink dark:text-pearl-white"
           onClick={() => setIsOpen(!isOpen)}
         >
@@ -135,9 +132,18 @@ function Navbar() {
                   className="flex items-center gap-4 text-lg font-medium p-2 rounded-xl hover:bg-pearl-white dark:hover:bg-neutral-700 transition-colors text-deep-ink dark:text-pearl-white"
                 >
                    <div className="w-10 h-10 rounded-full border-2 border-tunisian-red/20 p-0.5">
-                     <img src={profileData?.avatarUrl || profileData?.photoUrl || user.photoURL || ''} className="w-full h-full rounded-full object-cover" alt="U" />
+                     <img src={avatarUrl} className="w-full h-full rounded-full object-cover" alt="U" />
                    </div>
                    Profile
+                </Link>
+              )}
+              {!user && (
+                <Link
+                  to="/login"
+                  onClick={() => setIsOpen(false)}
+                  className="flex items-center justify-center gap-2 text-sm font-bold uppercase tracking-widest text-tunisian-red p-2"
+                >
+                  Join Us
                 </Link>
               )}
             </div>
@@ -155,11 +161,11 @@ function Footer() {
         <div>
           <h2 className="text-3xl font-sans font-bold text-tunisian-red mb-2">Aaslema</h2>
           <p className="text-pearl-white/50 text-sm max-w-sm mx-auto leading-relaxed">
-            The dedicated guide for nomads in Tunisia. 
+            The dedicated guide for nomads in Tunisia.
             Desert, sea, and history.
           </p>
         </div>
-        
+
         <div className="flex gap-6 justify-center">
           <Link to="/guide" className="text-xs uppercase tracking-widest hover:text-tunisian-red transition-colors">Destinations</Link>
           <Link to="/planner" className="text-xs uppercase tracking-widest hover:text-tunisian-red transition-colors">AI Planner</Link>
@@ -167,16 +173,22 @@ function Footer() {
         </div>
 
         <div className="flex gap-6 justify-center text-pearl-white/40">
-          <Instagram size={18} className="hover:text-tunisian-red cursor-pointer transition-colors" />
-          <Twitter size={18} className="hover:text-tunisian-red cursor-pointer transition-colors" />
-          <Facebook size={18} className="hover:text-tunisian-red cursor-pointer transition-colors" />
+          <a href={SOCIAL_LINKS.instagram} target="_blank" rel="noreferrer" aria-label="Instagram">
+            <Instagram size={18} className="hover:text-tunisian-red cursor-pointer transition-colors" />
+          </a>
+          <a href={SOCIAL_LINKS.twitter} target="_blank" rel="noreferrer" aria-label="Twitter">
+            <Twitter size={18} className="hover:text-tunisian-red cursor-pointer transition-colors" />
+          </a>
+          <a href={SOCIAL_LINKS.facebook} target="_blank" rel="noreferrer" aria-label="Facebook">
+            <Facebook size={18} className="hover:text-tunisian-red cursor-pointer transition-colors" />
+          </a>
         </div>
 
         <div className="w-full pt-8 border-t border-white/5 text-[10px] text-pearl-white/20 flex flex-col sm:flex-row justify-center gap-4">
           <p>© 2026 Aaslema Tunisia. Bikepackers & Backpackers.</p>
           <div className="flex gap-4 justify-center">
-            <span>Legal Mentions</span>
-            <span>Privacy</span>
+            <Link to="/legal" className="hover:text-tunisian-red transition-colors">Legal Mentions</Link>
+            <Link to="/legal#privacy" className="hover:text-tunisian-red transition-colors">Privacy</Link>
           </div>
         </div>
       </div>
@@ -184,25 +196,39 @@ function Footer() {
   );
 }
 
+function ScrollToTop() {
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+
+  return null;
+}
+
 export default function App() {
   return (
-    <Router>
-      <div className="min-h-screen flex flex-col">
-        <Navbar />
-        <main className="flex-grow pt-24">
-          <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/planner" element={<Planner />} />
-            <Route path="/guide" element={<Guide />} />
-            <Route path="/guide/:id" element={<CityDetail />} />
-            <Route path="/community" element={<Community />} />
-            <Route path="/community/post/:postId" element={<PostDetails />} />
-            <Route path="/login" element={<Login />} />
-            <Route path="/profile/:userId?" element={<Profile />} />
-          </Routes>
-        </main>
-        <Footer />
-      </div>
-    </Router>
+    <ToastProvider>
+      <Router>
+        <ScrollToTop />
+        <div className="min-h-screen flex flex-col">
+          <Navbar />
+          <main className="flex-grow pt-24">
+            <Routes>
+              <Route path="/" element={<Home />} />
+              <Route path="/planner" element={<Planner />} />
+              <Route path="/guide" element={<Guide />} />
+              <Route path="/guide/:id" element={<CityDetail />} />
+              <Route path="/community" element={<Community />} />
+              <Route path="/community/post/:postId" element={<PostDetails />} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/profile/:userId?" element={<Profile />} />
+              <Route path="/legal" element={<Legal />} />
+            </Routes>
+          </main>
+          <Footer />
+        </div>
+      </Router>
+    </ToastProvider>
   );
 }

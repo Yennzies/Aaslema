@@ -1,6 +1,5 @@
 import { useParams, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { GoogleGenAI } from "@google/genai";
 import { 
   Heart, 
   MapPin, 
@@ -26,10 +25,8 @@ import {
 } from 'lucide-react';
 import { cities } from '../data/cities';
 import { useState, useEffect } from 'react';
-import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { doc, getDoc, setDoc, updateDoc, increment, arrayUnion, arrayRemove, collection, query, where, getCountFromServer, onSnapshot, orderBy, addDoc, serverTimestamp } from 'firebase/firestore';
-
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+import { supabase, useAuth, uploadImage } from '../lib/supabase';
+import { useToast } from '../components/Toast';
 
 function CityAITips({ cityName }: { cityName: string }) {
   const [tip, setTip] = useState<string | null>(null);
@@ -38,11 +35,18 @@ function CityAITips({ cityName }: { cityName: string }) {
   useEffect(() => {
     async function fetchTip() {
       try {
-        const response = await ai.models.generateContent({
-          model: "gemini-3-flash-preview",
-          contents: `You are a nomad expert for Tunisia. Provide a one-paragraph "Insider Secret" or "Pro Tip" for a traveler visiting the governorate of ${cityName}. Keep it atmospheric, practical, and under 250 characters. Mention one specific dish or hidden spot.`,
+        const response = await fetch("/api/gemini/city-tips", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ cityName }),
         });
-        setTip(response.text || null);
+        if (!response.ok) {
+          throw new Error("Failed to fetch tips");
+        }
+        const data = await response.json();
+        setTip(data.text || null);
       } catch (err) {
         console.error("Gemini Error:", err);
       } finally {
@@ -87,6 +91,8 @@ function CityAITips({ cityName }: { cityName: string }) {
 export default function CityDetail() {
   const { id } = useParams();
   const city = cities.find(c => c.id === id);
+  const { user } = useAuth();
+  const { showToast } = useToast();
   const [likes, setLikes] = useState(0);
   const [hasLiked, setHasLiked] = useState(false);
   const [isVisited, setIsVisited] = useState(false);
@@ -103,58 +109,64 @@ export default function CityDetail() {
     description: ''
   });
 
+  const fetchMoments = async (cityId: string) => {
+    const { data, error } = await supabase
+      .from('moments')
+      .select('*')
+      .eq('city_id', cityId)
+      .order('created_at', { ascending: false });
+    if (error) {
+      console.error('Error fetching moments:', error.message);
+      return;
+    }
+    // Map to the shape the JSX expects
+    setMoments((data || []).map(row => ({
+      id: row.id,
+      url: row.image_url,
+      location: row.location,
+      description: row.caption,
+      date: row.created_at
+    })));
+  };
+
   useEffect(() => {
-    if (!city) return;
-    
-    // Fetch moments from Firestore
-    const momentsQuery = query(
-      collection(db, 'cities', city.id, 'moments'),
-      orderBy('createdAt', 'desc')
-    );
-
-    const unsubscribe = onSnapshot(momentsQuery, (snapshot) => {
-      const fetchedMoments = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }));
-      setMoments(fetchedMoments);
-    }, (error) => {
-      handleFirestoreError(error, OperationType.GET, `cities/${city.id}/moments`);
-    });
-
-    return () => unsubscribe();
+    if (city) fetchMoments(city.id);
   }, [city]);
 
   const handleUploadMoment = () => {
+    if (!user) {
+      showToast('Sign in required', 'Please sign in to capture moments!', 'info');
+      return;
+    }
     setIsUploading(true);
   };
 
   const handleFinishUpload = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!city || !newMoment.url || !auth.currentUser) return;
+    if (!city || !newMoment.url) return;
+    if (!user) {
+      showToast('Sign in required', 'Please sign in to capture moments!', 'info');
+      return;
+    }
 
     try {
-      const userRef = doc(db, 'users', auth.currentUser.uid);
-      const userSnap = await getDoc(userRef);
-      const userData = userSnap.exists() ? userSnap.data() : {};
+      const imageUrl = await uploadImage(newMoment.url, user.id, 'moment');
+      const { error } = await supabase.from('moments').insert({
+        city_id: city.id,
+        user_id: user.id,
+        location: newMoment.location || 'General Area',
+        caption: newMoment.description || '',
+        image_url: imageUrl
+      });
+      if (error) throw error;
 
-      const momentData = {
-        userId: auth.currentUser.uid,
-        userName: userData.fullName || auth.currentUser.displayName || auth.currentUser.email?.split('@')[0],
-        userAvatarUrl: userData.avatarUrl || userData.photoUrl || auth.currentUser.photoURL || null,
-        location: newMoment.location || 'Unknown Location',
-        caption: (newMoment as any).description || '',
-        url: newMoment.url,
-        createdAt: serverTimestamp()
-      };
-
-      await addDoc(collection(db, 'cities', city.id, 'moments'), momentData);
-      
       // Reset
       setIsUploading(false);
       setNewMoment({ url: '', location: '', description: '' });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `cities/${city.id}/moments`);
+      fetchMoments(city.id);
+    } catch (error: any) {
+      console.error('Moment upload error:', error.message || error);
+      showToast('Upload failed', error.message || 'Could not save your moment.', 'info');
     }
   };
 
@@ -171,39 +183,26 @@ export default function CityDetail() {
       const planned = JSON.parse(localStorage.getItem('planned_cities') || '[]');
       setIsInPlan(planned.includes(city.name));
 
-      // 1. Fetch persistent city stats
       try {
-        const cityRef = doc(db, 'cities', city.id);
-        const citySnap = await getDoc(cityRef);
-        if (citySnap.exists()) {
-          setLikes(citySnap.data().likes || 0);
+        // 1. Persistent city stats + community post count
+        const [{ data: stats }, { count }] = await Promise.all([
+          supabase.from('city_stats').select('likes_count').eq('city_id', city.id).maybeSingle(),
+          supabase.from('posts').select('*', { count: 'exact', head: true }).eq('city_id', city.id)
+        ]);
+        setLikes(stats?.likes_count || 0);
+        setCommunityCount(count || 0);
+
+        // 2. User interactions
+        if (user) {
+          const [{ data: likeRow }, { data: profile }] = await Promise.all([
+            supabase.from('city_likes').select('city_id').eq('city_id', city.id).eq('user_id', user.id).maybeSingle(),
+            supabase.from('profiles').select('visited_cities').eq('id', user.id).maybeSingle()
+          ]);
+          setHasLiked(!!likeRow);
+          setIsVisited(profile?.visited_cities?.includes(city.id) || false);
         } else {
-          // Initialize if doesn't exist
-          try {
-            await setDoc(cityRef, { likes: 0, recommendations: 0 });
-          } catch (e) {
-             handleFirestoreError(e, OperationType.WRITE, `cities/${city.id}`);
-          }
-        }
-
-        // 2. Fetch community posts count
-        const postsQuery = query(collection(db, 'posts'), where('cityId', '==', city.id));
-        const countSnap = await getCountFromServer(postsQuery);
-        setCommunityCount(countSnap.data().count);
-
-        // 3. Check user interactions
-        if (auth.currentUser) {
-          const userRef = doc(db, 'users', auth.currentUser.uid);
-          try {
-            const userSnap = await getDoc(userRef);
-            if (userSnap.exists()) {
-              const userData = userSnap.data();
-              setHasLiked(userData.likedCities?.includes(city.id) || false);
-              setIsVisited(userData.visitedCities?.includes(city.id) || false);
-            }
-          } catch (e) {
-            handleFirestoreError(e, OperationType.GET, `users/${auth.currentUser.uid}`);
-          }
+          setHasLiked(false);
+          setIsVisited(false);
         }
       } catch (e) {
         console.error("Error fetching city data:", e);
@@ -211,7 +210,7 @@ export default function CityDetail() {
     };
 
     fetchData();
-  }, [city, auth.currentUser]);
+  }, [city, user]);
 
   if (!city) {
     return (
@@ -239,68 +238,47 @@ export default function CityDetail() {
   };
 
   const handleLike = async () => {
-    if (!auth.currentUser) {
-      alert("Please sign in to like cities!");
+    if (!user) {
+      showToast('Sign in required', 'Please sign in to like cities!', 'info');
       return;
     }
     if (loadingAction) return;
 
     setLoadingAction(true);
     try {
-      const cityRef = doc(db, 'cities', city.id);
-      const userRef = doc(db, 'users', auth.currentUser.uid);
-
       if (!hasLiked) {
-        try {
-          await updateDoc(cityRef, { likes: increment(1) });
-          await updateDoc(userRef, { likedCities: arrayUnion(city.id) });
-        } catch (e) {
-          handleFirestoreError(e, OperationType.UPDATE, `cities/${city.id}`);
-        }
+        const { error } = await supabase.from('city_likes').insert({ city_id: city.id, user_id: user.id });
+        if (error) throw error;
         setLikes(prev => prev + 1);
         setHasLiked(true);
       } else {
-        try {
-          await updateDoc(cityRef, { likes: increment(-1) });
-          await updateDoc(userRef, { likedCities: arrayRemove(city.id) });
-        } catch (e) {
-          handleFirestoreError(e, OperationType.UPDATE, `cities/${city.id}`);
-        }
-        setLikes(prev => prev - 1);
+        const { error } = await supabase.from('city_likes').delete().eq('city_id', city.id).eq('user_id', user.id);
+        if (error) throw error;
+        setLikes(prev => Math.max(0, prev - 1));
         setHasLiked(false);
       }
-    } catch (e) {
-      console.error(e);
+    } catch (e: any) {
+      console.error('City like error:', e.message || e);
     } finally {
       setLoadingAction(false);
     }
   };
 
   const handleToggleVisited = async () => {
-    if (!auth.currentUser) {
-      alert("Please sign in to mark as visited!");
+    if (!user) {
+      showToast('Sign in required', 'Please sign in to mark as visited!', 'info');
       return;
     }
     setLoadingAction(true);
     try {
-      const userRef = doc(db, 'users', auth.currentUser.uid);
-      if (!isVisited) {
-        try {
-          await updateDoc(userRef, { visitedCities: arrayUnion(city.id) });
-        } catch (e) {
-          handleFirestoreError(e, OperationType.UPDATE, `users/${auth.currentUser.uid}`);
-        }
-        setIsVisited(true);
-      } else {
-        try {
-          await updateDoc(userRef, { visitedCities: arrayRemove(city.id) });
-        } catch (e) {
-          handleFirestoreError(e, OperationType.UPDATE, `users/${auth.currentUser.uid}`);
-        }
-        setIsVisited(false);
-      }
-    } catch (e) {
-      console.error(e);
+      const { data: profile } = await supabase.from('profiles').select('visited_cities').eq('id', user.id).maybeSingle();
+      const current: string[] = profile?.visited_cities || [];
+      const updated = isVisited ? current.filter(c => c !== city.id) : [...new Set([...current, city.id])];
+      const { error } = await supabase.from('profiles').update({ visited_cities: updated }).eq('id', user.id);
+      if (error) throw error;
+      setIsVisited(!isVisited);
+    } catch (e: any) {
+      console.error('Visited toggle error:', e.message || e);
     } finally {
       setLoadingAction(false);
     }
